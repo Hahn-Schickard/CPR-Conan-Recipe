@@ -2,26 +2,30 @@ stages:
   - build
   - package
 
-default:
-  hooks:
-    pre_get_sources_script:
-      - git config --global core.longpaths true # ensure windows longpaths is true
-
 variables:
   IMAGE_VER: "6.7.3"
-  PROJECT_NAME: "cpr"
   CONAN_HOME: "${CI_PROJECT_DIR}/.conan2"
+  PROJECT_NAME: "cpr"  
 
-.versions:
+.windows-matrix:
   parallel:
     matrix:
       - VERSION: ["1.14.1"]
 
-.schemes:
+.linux-matrix:
   parallel:
     matrix:
       - VERSION: ["1.14.1"]
-        ENVIRONMENT: ["debian-bullseye-slim", "debian-bookworm-slim", "fedora-latest"]
+        ENVIRONMENT: [
+          "debian-bullseye-slim",
+          "debian-bookworm-slim",
+          "fedora-latest"
+        ]
+
+.upload-matrix:
+  parallel:
+    matrix:
+      - VERSION: ["1.14.1"]
 
 .conan-setup:
   tags:
@@ -45,7 +49,7 @@ variables:
 
 build:linux: 
   extends:
-    - .schemes
+    - .linux-matrix
     - .build
   image: ${DOCKER_REGISTRY}/hs-conan-${ENVIRONMENT}:${IMAGE_VER}
 
@@ -54,31 +58,46 @@ build:windows:
   tags:
     - windows-docker
   extends:
-    - .versions
+    - .windows-matrix
     - .build
   image: ${DOCKER_REGISTRY}/hs-conan-windows-ltsc2019:${IMAGE_VER}
 
 .upload:
   stage: package
-  image: ${DOCKER_REGISTRY}/hs-conan-bookworm:${IMAGE_VER}
+  image: ${DOCKER_REGISTRY}/hs-conan-debian-bookworm-slim:${IMAGE_VER}
   dependencies: []
   extends:
-    - .versions
+    - .upload-matrix
     - .conan-setup
   script:
-    - conan --version
-    - conan create . --version=${VERSION} --user=hahn-schickard --channel=stable --build=missing -s:h compiler.cppstd=17 -s:b compiler.cppstd=17
+    - > 
+     conan create . 
+     --version=${VERSION}
+     --user=hahn-schickard
+     --channel=stable
+     --build=missing
+     -s:h compiler.cppstd=17
+     -s:b compiler.cppstd=17
 
 upload:debug:
   extends: .upload    
   after_script:
-    - conan upload -r upload_repo --confirm ${PROJECT_NAME}/${VERSION}@hahn-schickard/stable --dry-run
+    - > 
+     conan upload 
+     --remote hahn-schickard
+     ${PROJECT_NAME}/${VERSION}@hahn-schickard/stable
+     --confirm
+     --dry-run
   rules:
     - if: '$CI_COMMIT_TAG !~ /^Release_v/'
 
 upload:release:
-  extends: .upload    
-  after_script:
-    - conan upload -r upload_repo --confirm ${PROJECT_NAME}/${VERSION}@hahn-schickard/stable
+  extends: .upload  
+  after_script:  
+    - > 
+     conan upload 
+     --remote hahn-schickard
+     ${PROJECT_NAME}/${VERSION}@hahn-schickard/stable
+     --confirm
   rules:
     - if: '$CI_COMMIT_TAG =~ /^Release_v/'
